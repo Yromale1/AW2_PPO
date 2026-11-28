@@ -6,7 +6,7 @@ from torch.distributions import Categorical
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class PolicyNet(torch.nn.Module):
-    def __init__(self, action_dim, embed_dim=16, map_codes=64, units_codes=128):
+    def __init__(self, action_dim, embed_dim=32, map_codes=128, units_codes=128, state_features=12):
         super().__init__()
 
         # Embeddings
@@ -15,29 +15,34 @@ class PolicyNet(torch.nn.Module):
 
         # CNN backbone
         self.conv = nn.Sequential(
-            nn.Conv2d(embed_dim * 2, 32, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(embed_dim * 2, 96, kernel_size=7, padding=2),
+            nn.BatchNorm2d(96),
             nn.ReLU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+            
+            nn.Conv2d(96, 192, kernel_size=7, stride=1, padding=1),
+            nn.BatchNorm2d(192),
             nn.ReLU(),
-            nn.AdaptiveAvgPool2d((5, 5))  # fixed size regardless of map size
+            
+            nn.AdaptiveAvgPool2d((8, 8))
         )
 
-        conv_out_dim = 64 * 5 * 5
+        conv_out_dim = 192 * 8 * 8
 
         # Optional: extra scalar features (e.g. funds, turn, CO id, etc.)
-        self.extra_fc = nn.Linear(1, 32)  # adjust if you add extra feats
+        self.extra_fc = nn.Linear(state_features, 32)
 
         # Merge map + extras
         self.fc = nn.Sequential(
-            nn.Linear(conv_out_dim + 32, 128),
+            nn.Linear(conv_out_dim + 32, 512),
             nn.Tanh(),
-            nn.Linear(128, 64),
+            nn.Dropout(0.1),
+            nn.Linear(512, 256),
             nn.Tanh()
         )
 
         # Policy & value heads
-        self.policy_head = nn.Linear(64, action_dim)
-        self.value_head = nn.Linear(64, 1)
+        self.policy_head = nn.Linear(256, action_dim)
+        self.value_head = nn.Linear(256, 1)
 
 
     def forward(self, obs_tuple):
