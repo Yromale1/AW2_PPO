@@ -14,6 +14,7 @@ FOG_ADDR = 0x0202079A
 DAY_ADDR = 0x03004420
 UNIT_P1 = 0x02022690
 UNIT_P2 = 0x02022990
+MOV_ADDR = 0x02020CA2
 
 TERRAIN_COLORS = {
     0: (0, 0, 0),           # Empty / default
@@ -69,6 +70,7 @@ WIN_FRAME = 0xFFFFFFFF  # Special frame indicating a win message
 EXIT_FRAME = 0x11111111  # Special frame indicating an exit message
 MSG_ACTION = 0
 MSG_RESET = 1
+PLAYER_ACTION = 2
 
 with open("./data/data.json", "r") as file:
     INFO_DICT = json.load(file)
@@ -171,6 +173,8 @@ class AdvanceWarsEnv:
         self.old_info = None
 
         self.fog_mask = None
+        self.mov_mask = None
+        self.clear_tiles = 0
 
         self.units_p1 = []
         self.units_p1_count = {}
@@ -185,34 +189,39 @@ class AdvanceWarsEnv:
         self.turn_steps = 0.0
         self.point = 0.0
 
+        self.max_step = 128
+        self.day_state = {}
+
         # -----------------------------
         # Initialize Matplotlib figure
         # -----------------------------
         plt.ion()
-        self.fig, self.axes = plt.subplots(2, 2, figsize=(10, 5))
+        self.fig, self.axes = plt.subplots(3, 3, figsize=(10, 5))
         self.axes = self.axes.flatten()
         self.axes[0].set_title("Terrain")
         self.axes[1].set_title("Fog")
         self.axes[2].set_title("Units")
+        self.axes[3].set_title("Movement")
         for ax in self.axes:
             ax.axis("off")
 
-        self.axes[3].axis("on")
+        self.axes[4].axis("on")
 
         # Initialize empty images for updating
         self.height, self.width = 20, 30
         self.terrain_img = self.axes[0].imshow(np.zeros((self.height, self.width, 3), dtype=np.uint8))
         self.fog_img = self.axes[1].imshow(np.zeros((self.height, self.width, 3), dtype=np.uint8))
         self.units_img = self.axes[2].imshow(np.zeros((self.height, self.width, 3), dtype=np.uint8))
+        self.mov_img = self.axes[3].imshow(np.zeros((self.height, self.width, 3), dtype=np.uint8))
 
-        self.axes[3].set_title("Reward over Time")
-        self.axes[3].set_xlabel("Step")
-        self.axes[3].set_ylabel("Reward")
-        self.axes[3].grid(True)
-        self.axes[3].tick_params(axis='both', which='both', direction='in', top=True, right=True)
-        self.axes[3].set_xlim(0, 100)  # initial x-axis
-        self.axes[3].set_ylim(-10, 10)  # initial y-axis, adjust to expected reward range
-        self.reward_line, = self.axes[3].plot([], [], lw=2, color='orange')
+        self.axes[4].set_title("Reward over Time")
+        self.axes[4].set_xlabel("Step")
+        self.axes[4].set_ylabel("Reward")
+        self.axes[4].grid(True)
+        self.axes[4].tick_params(axis='both', which='both', direction='in', top=True, right=True)
+        self.axes[4].set_xlim(0, 100)  # initial x-axis
+        self.axes[4].set_ylim(-1.1, 1.1)  # initial y-axis, adjust to expected reward range
+        self.reward_line, = self.axes[4].plot([], [], lw=2, color='orange')
 
         self.fig.canvas.draw_idle()
         plt.pause(0.01)
@@ -222,7 +231,7 @@ class AdvanceWarsEnv:
         time.sleep(1)  # Sleep a bit for at least 1 frame to pass
         action = torch.zeros(10, dtype=torch.float32)
         action = action.numpy().tobytes()
-        if len(self.reward_history) > 1024:
+        if len(self.reward_history) > self.max_step:
             self.reward_history = [0.0]
             self.turn_steps = 0.0
             self.point = 0.0
@@ -240,11 +249,14 @@ class AdvanceWarsEnv:
         self.old_units_p2 = []
         self.old_units_p2_count = {}
 
+        self.day_state = {}
+        self.clear_tiles = 0
+
         self.send_and_receive(action)
         self.update_info()
         self.render()
 
-        map_grid = self.encode_map(self.terrain, self.fog_mask)
+        map_grid = self.encode_map(self.terrain, self.fog_mask, self.mov_mask)
         units_grid = self.make_units_grid(self.units_p1, self.units_p2)
 
         extras = np.array([self.info.get("funds",0), self.info.get("cursor_x", 0), self.info.get("cursor_y", 0), self.info.get("cities", 0),
@@ -396,6 +408,10 @@ class AdvanceWarsEnv:
                 if f:
                     fog_mask[y, x] =  1 if f[0] > 0 else 0
                 fog_addr += 1
+                if self.fog_mask is not None:
+                    self.clear_tiles += fog_mask[y, x] - self.fog_mask[y, x]
+                
+        
 
 
         # -----------------------------
@@ -409,13 +425,26 @@ class AdvanceWarsEnv:
         unit = read_unit_from_info(self.ewram, self.iwram, UNIT_P1)
         unit['ai'] = 0
         index = 0
+        flag_mov = False  # Flag used to check if a unit is selected
         while UNIT_P1 + index * 12 < UNIT_P2:  # 12 -> Size of unit in memory
             if unit["id"] > 0:
                 units_p1.append({**unit})
                 self.units_p1_count[unit["id"]] += 1
+            if unit["moved"] == 6:
+                flag_mov = True
             index += 1
             unit = read_unit_from_info(self.ewram, self.iwram, UNIT_P1 + index * 12)
             unit['ai'] = 0
+
+        mov_mask = np.zeros((self.height, self.width), dtype=np.uint8)
+        mov_addr = MOV_ADDR
+        for y in range(min(map_height, self.height)):
+            for x in range(min(map_width, self.width)):
+                f = read_bytes_from_memory(mov_addr, 1, self.ewram, self.iwram)
+                f = int.from_bytes(f, "little")
+                if f:
+                    mov_mask[y, x] = 0 if (f == 255 or not flag_mov) else 1
+                mov_addr += 1
 
 
         # -----------------------------
@@ -425,6 +454,7 @@ class AdvanceWarsEnv:
         if self.info.get("turn", 0) != 3:
             self.old_units_p2 = self.units_p2
             self.old_units_p2_count = self.units_p2_count
+
         self.units_p2_count = {k: 0 for k in range(1,20)}  # Regroup units by ID
         unit = read_unit_from_info(self.ewram, self.iwram, UNIT_P2)
         unit['ai'] = 1
@@ -438,28 +468,31 @@ class AdvanceWarsEnv:
             unit['ai'] = 1
 
         self.fog_mask = fog_mask
+        self.mov_mask = mov_mask
         self.units_p1 = units_p1
         self.units_p2 = units_p2
 
-    def encode_map(self, terrain, fog):
+    def encode_map(self, terrain, fog, mov):
         # terrain, fog: numpy arrays (H, W)
-        encoded = (terrain & 0b11111) | ((fog.astype(np.uint8) & 0b1) << 5)
+        encoded = (terrain & 0b11111) | ((fog.astype(np.uint8) & 0b1) << 5) | ((mov.astype(np.uint8) & 0b1) << 6)
         return encoded.astype(np.uint8)
 
     def render(self):
         """Render the map, fog, units, and reward using matplotlib."""
         self.extract_state()
-        fog_mask, units_p1, units_p2 = self.fog_mask, self.units_p1, self.units_p2
+        fog_mask, mov_mask, units_p1, units_p2 = self.fog_mask, self.mov_mask, self.units_p1, self.units_p2
         tiles = self.terrain
 
         terrain = np.zeros((self.height, self.width, 3), dtype=np.uint8)
         fog = np.zeros((self.height, self.width, 3), dtype=np.uint8)
+        mov = np.zeros((self.height, self.width, 3), dtype=np.uint8)
         units_map = np.zeros((self.height, self.width, 3), dtype=np.uint8)
 
         for y in range(self.height):
             for x in range(self.width):
                 terrain[y, x] = TERRAIN_COLORS.get(tiles[y, x], (150, 150, 150))
                 fog[y, x] = (255, 255, 255) if fog_mask[y, x] else (0, 0, 0)
+                mov[y, x] = (255, 255, 255) if mov_mask[y, x] else (0, 0, 0)
 
         for u in units_p1 + units_p2:
             px, py = u["x"], u["y"]
@@ -468,6 +501,7 @@ class AdvanceWarsEnv:
 
         self.terrain_img.set_data(terrain)
         self.fog_img.set_data(fog)
+        self.mov_img.set_data(mov)
         self.units_img.set_data(units_map)
 
         # -----------------------------
@@ -476,13 +510,13 @@ class AdvanceWarsEnv:
         self.reward_line.set_data(range(len(self.reward_history)), self.reward_history)
 
         # Update axes limits dynamically
-        self.axes[3].set_xlim(0, max(100, len(self.reward_history)))
+        self.axes[4].set_xlim(0, max(100, len(self.reward_history)))
         current_min = min(self.reward_history) - 1
         current_max = max(self.reward_history) + 1
-        self.axes[3].set_ylim(current_min, current_max)
+        self.axes[4].set_ylim(current_min, current_max)
 
-        self.axes[3].relim()
-        self.axes[3].autoscale_view()
+        self.axes[4].relim()
+        self.axes[4].autoscale_view()
 
         self.fig.canvas.draw_idle()
         self.fig.canvas.flush_events()
@@ -505,7 +539,7 @@ class AdvanceWarsEnv:
             grid[u2['y'], u2['x']] = code
         return grid
 
-    def calculatereward(self):
+    def calculatereward(self, linear_slope=0.18, exp_threshold=1024, max_penalty=1.0):
         reward = 0.0
 
         funds = self.info.get("funds", 0)
@@ -520,14 +554,27 @@ class AdvanceWarsEnv:
         old_factories = self.old_info.get("factories", 0)
         reward += np.abs(factories - old_factories) + 0.0
 
-        day = self.info.get("day", 0)
-        reward -= day * 0.5
+        reward += self.clear_tiles * 0.03
+        self.clear_tiles = 0
 
-        for unit in self.units_p1:
+        day = self.info.get("day", 0)
+        reward -= (day - 1) * 0.05
+
+        if str(day) not in self.day_state.keys():
+            self.day_state[str(day)] = []
+
+        for i, unit in enumerate(self.units_p1):
             if unit["moved"] == 6:  # Moving
-                reward += 0.1
-            if unit["moved"] == 1:  # Moved
-                reward += 1.0
+                reward += 0.01
+            if unit["moved"] == 1 and unit["id"] not in self.day_state[str(day)]:  # Moved
+                if self.old_units_p1:
+                    old_unit = self.old_units_p1[i]
+                    reward += 0.01
+                    reward += abs(unit["x"] - old_unit["x"]) * 0.05
+                    reward += abs(unit["y"] - old_unit["y"]) * 0.05
+                else:
+                    reward += 0.1
+                self.day_state[str(day)].append(unit["id"])
 
         if self.old_units_p1_count:
             for k, v in self.units_p1_count.items():
@@ -537,7 +584,12 @@ class AdvanceWarsEnv:
             for k, v in self.units_p2_count.items():
                 reward += min(v - self.old_units_p2_count.get(k, 0), 0) * UNITS_COST[k - 1] / 10000.0
 
-        reward -= self.turn_steps * 0.005
+        if self.turn_steps < exp_threshold:
+            reward -= (self.turn_steps / exp_threshold) * linear_slope
+        elif self.turn_steps < 4096:
+            reward -= min(linear_slope + (0.6 - linear_slope) * (self.turn_steps - exp_threshold) / (self.max_step - exp_threshold) ** 0.5, max_penalty)
+        else:
+            reward -= max_penalty
 
         reward += self.point
         self.point = 0.0
@@ -561,8 +613,8 @@ class AdvanceWarsEnv:
         header = struct.pack(">II", len(payload), message_type)
         self.conn.sendall(header + payload)
         
-    def send_and_receive(self, action):
-        self.send_message(action, MSG_ACTION)
+    def send_and_receive(self, action, msg=MSG_ACTION):
+        self.send_message(action, msg)
         # Receive 8-byte header
         header = recv_exact(self.conn, 8)
         if not header:
@@ -576,21 +628,21 @@ class AdvanceWarsEnv:
         if frame == WIN_FRAME:
             # This is a win message
             try:
-                self.point = 50.0
+                self.point = 1.0
                 self.reset()
             except UnicodeDecodeError:
                 return "[WIN] Unable to decode message"
         elif frame == EXIT_FRAME:
             # This is an exit message
             try:
-                self.point = -50.0
+                self.point = -1.0
                 self.reset()
             except UnicodeDecodeError:
                 return "[EXIT] Unable to decode message"
         else:
             # This is a memory snapshot
             mem = np.frombuffer(data, dtype=np.uint8)
-            tensor = torch.from_numpy(mem)
+            tensor = torch.from_numpy(mem.copy())
 
             self.ewram = tensor[:0x40000]
             self.iwram = tensor[0x40000:]
@@ -624,9 +676,58 @@ class AdvanceWarsEnv:
             if self.info.get("defeat", 0) != 0:  
                 self.send_message(b"", MSG_RESET)
                 time.sleep(1) 
-                self.point -= 50.0
+                self.point = -1.0
 
-        map_grid = self.encode_map(self.terrain, self.fog_mask)
+        map_grid = self.encode_map(self.terrain, self.fog_mask, self.mov_mask)
+        units_grid = self.make_units_grid(self.units_p1, self.units_p2)
+
+        extras = np.array([self.info.get("funds",0), self.info.get("cursor_x", 0), self.info.get("cursor_y", 0), self.info.get("cities", 0),
+                            self.info.get("factories", 0), self.info.get("nb_units", 0), self.info.get("nb_units_lost", 0), self.info.get("vs_nb_units", 0),
+                            self.info.get("vs_nb_units_lost", 0), self.info.get("map_width", 0), self.info.get("map_height", 0), self.info.get("day", 0)]
+                            , dtype=np.float32)
+
+        obs = {
+            "map": map_grid,
+            "units": units_grid,
+            "extras": extras
+        }
+
+        reward = self.calculatereward()
+
+        self.reward_history.append(reward)
+
+        frame_duration = 1.0 / 25.0
+        elapsed = time.time() - start
+        if elapsed < frame_duration:
+            time.sleep(frame_duration - elapsed)
+
+        return obs, reward, done, self.info
+    
+    def manual_step(self):
+        """Step forward in the game using a dummy to let human player control."""
+        start = time.time()
+        done = False
+        action = torch.zeros(10, dtype=torch.float32)
+        action = action.numpy().tobytes()
+        self.send_and_receive(action, PLAYER_ACTION)
+        self.update_info()
+        self.render()
+        if self.info.get("turn", 0) != 3:
+            self.turn_steps = 0.0
+        else:
+            self.turn_steps += 1.0
+        while self.info.get("turn", -1) != 3:
+            action_start = torch.zeros(10, dtype=torch.float32)
+            action_start = action_start.numpy().tobytes()
+            self.send_and_receive(action_start)
+            self.update_info()
+            self.render()
+            if self.info.get("defeat", 0) != 0:  
+                self.send_message(b"", MSG_RESET)
+                time.sleep(1) 
+                self.point = -1.0
+
+        map_grid = self.encode_map(self.terrain, self.fog_mask, self.mov_mask)
         units_grid = self.make_units_grid(self.units_p1, self.units_p2)
 
         extras = np.array([self.info.get("funds",0), self.info.get("cursor_x", 0), self.info.get("cursor_y", 0), self.info.get("cities", 0),
