@@ -127,6 +127,7 @@ end
 
 local MSG_ACTION = 0
 local MSG_RESET  = 1
+local PLAYER_ACTION = 2
 
 local recv_buffer = ""
 
@@ -218,17 +219,23 @@ local function receive_and_send(frame)
             keysToString(emu:getKeys())
         )
 
-        -- A breakpoint triggered while processing this action.
-        -- Its result is the response to THIS input.
-        if terminal_frame ~= nil then
-            send_message(terminal_payload, terminal_frame)
+        -- Send memory snapshot
+        local ewram = emu:readRange(
+            0x02000000,
+            0x40000
+        )
 
-            -- Consume the terminal event so it cannot be sent again.
-            terminal_frame = nil
-            terminal_payload = nil
+        local iwram = emu:readRange(
+            0x03000000,
+            0x8000
+        )
 
-            return mask
-        end
+        local payload = ewram .. iwram
+
+        send_message(payload, frame)
+
+        return mask
+    elseif message_type ==  PLAYER_ACTION then
 
         -- Send memory snapshot
         local ewram = emu:readRange(
@@ -246,6 +253,7 @@ local function receive_and_send(frame)
         send_message(payload, frame)
 
         return mask
+        
     end
 
     console:error(
@@ -262,21 +270,23 @@ local terminal_payload = nil
 local WIN_ROUTINE = 0x0803861C
 local WIN_FRAME = 0xFFFFFFFF
 
-local end_bp = emu:setBreakpoint(function(addr)
+emu:setBreakpoint(function(addr)
     local winner = emu:readRegister("r0")
 
     if winner ~= 0 then
-        terminal_frame = WIN_FRAME
         terminal_payload = string.format("Player %d won", winner)
+
+        send_message(terminal_payload, WIN_FRAME)
     end
 end, WIN_ROUTINE)
 
 local EXIT_ROUTINE = 0x080185C8
 local EXIT_FRAME = 0x11111111
 
-local exit_bp = emu:setBreakpoint(function(addr)
-    terminal_frame = EXIT_FRAME
+emu:setBreakpoint(function(addr)
     terminal_payload = "Exit map triggered"
+
+    send_message(terminal_payload, EXIT_FRAME)
 end, EXIT_ROUTINE)
 
 -- === Frame variables ===
