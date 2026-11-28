@@ -6,7 +6,6 @@ from collections import namedtuple
 from advancewars_env import AdvanceWarsEnv
 from model import PolicyNet
 import subprocess
-import time
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(device)
@@ -34,8 +33,8 @@ Rollout = namedtuple('Rollout', [
 # PPO Agent
 # -----------------------------
 class PPOTrainer:
-    def __init__(self, model, env, lr=2.5e-4, gamma=0.99, lam=0.95, clip_eps=0.2,
-                 epochs=4, minibatch_size=64, value_coef=0.5, entropy_coef=0.01, max_grad_norm=0.5):
+    def __init__(self, model, env, lr=1e-4, gamma=0.99, lam=0.95, clip_eps=0.2,
+                 epochs=4, minibatch_size=128, value_coef=0.5, entropy_coef=0.01, max_grad_norm=0.5):
         self.model = model.to(device)
         self.env = env
         self.optimizer = optim.Adam(self.model.parameters(), lr=lr, eps=1e-5)
@@ -55,7 +54,7 @@ class PPOTrainer:
     def collect_trajectories(self, horizon=128):
         obs_list, actions_list, logp_list, rewards_list, dones_list, values_list = [], [], [], [], [], []
 
-        obs, info = self.env.reset()
+        obs, _ = self.env.reset()
         for t in range(horizon):
 
             map_grid, unit_grid, extras = preprocess_obs(obs)
@@ -179,9 +178,11 @@ def recv_exact(sock, size):
         buf += data
 
     return buf
+
 env = AdvanceWarsEnv()
 action_dim = 7  # discrete actions
 policy = PolicyNet(action_dim)
+print(policy)
 trainer = PPOTrainer(policy, env)
 
 with env.socket as s:
@@ -191,7 +192,7 @@ with env.socket as s:
         print(f"Listening on {HOST}:{PORT}...")
 
         process = subprocess.Popen(
-            ["./mgba/build/qt/mgba-qt", "./rom/AW2.gba", "-t", "./rom/AW2.ss5", "--script", "./script/server.lua"],
+            ["mgba-qt", "./rom/AW2.gba", "-t", "./rom/AW2.ss5", "--script", "./script/server.lua"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True
@@ -203,10 +204,13 @@ with env.socket as s:
 
         if process.poll() is None:
             for update in range(1000):
-                rollout = trainer.collect_trajectories(horizon=1024)
+                rollout = trainer.collect_trajectories(horizon=env.max_step)
                 p_loss, v_loss, e_loss = trainer.update(rollout)
                 print(f"Update {update}: Policy {p_loss:.3f}, Value {v_loss:.3f}, Entropy {e_loss:.3f}")
                 if update % 100 == 0 and update != 0:
+                    if env.max_step < 4096:
+                        env.max_step += env.max_step
+                        print(f"Max step upped to f{env.max_step}")
                     checkpoint = {
                         "model_state_dict": policy.state_dict(),
                         "optimizer_state_dict": trainer.optimizer.state_dict(),
