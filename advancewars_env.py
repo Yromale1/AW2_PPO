@@ -18,23 +18,21 @@ MOV_ADDR = 0x02020CA2
 
 TERRAIN_COLORS = {
     0: (0, 0, 0),           # Empty / default
-    1: (255, 255, 255),     # Plains / white
-    2: (120, 120, 120),     # Low mountains / dark gray
-    3: (80, 80, 80),        # Nothing / darker gray
-    4: (181, 222, 138),     # Plains - Light green
-    5: (34, 139, 34),       # Forest - green
-    6: (30, 144, 255),      # River - blue
-    7: (0, 191, 255),       # Nothing/ cyan
-    8: (169, 169, 169),     # Road / gray
-    9: (255, 255, 153),     # Neutral city / light yellow
-    10: (255, 100, 100),    # Player 1 city / red-orange
-    11: (100, 100, 255),    # Player 2 city / blue
-    12: (200, 50, 50),      # Player 1 HQ / dark red
-    13: (50, 50, 200),      # Player 2 HQ / dark blue
-    14: (0, 255, 255),      # Alternate neutral city / blue + yellow/green?
-    15: (255, 0, 255),      # Special / cosmetic / magenta
-    16: (255, 150, 150),    # P1 factory / light red
-    17: (150, 150, 255),    # P2 factory / light blue
+    1: (120, 120, 120),     # Low mountains / dark gray
+    2: (181, 222, 138),     # Plains / Light green
+    3: (34, 139, 34),       # Forest / green
+    4: (30, 144, 255),      # River / Sea - blue
+    5: (169, 169, 169),     # Road / gray
+    6: (255, 255, 153),     # Neutral city / light yellow
+    7: (255, 100, 100),    # Player 1 city / red-orange
+    8: (100, 100, 255),    # Player 2 city / blue
+    9: (200, 50, 50),      # Player 1 HQ / dark red
+    10: (50, 50, 200),      # Player 2 HQ / dark blue
+    11: (0, 255, 255),      # Alternate neutral city / blue + yellow/green?
+    12: (255, 0, 255),      # Special / cosmetic / magenta
+    13: (255, 150, 150),    # P1 factory / light red
+    14: (150, 150, 255),    # P2 factory / light blue
+    15: (60, 60, 60),    # Tall mountains / black
 }
 
 ARMY_COLORS = {
@@ -196,7 +194,7 @@ class AdvanceWarsEnv:
         # Initialize Matplotlib figure
         # -----------------------------
         plt.ion()
-        self.fig, self.axes = plt.subplots(3, 3, figsize=(10, 5))
+        self.fig, self.axes = plt.subplots(2, 3, figsize=(20, 10))
         self.axes = self.axes.flatten()
         self.axes[0].set_title("Terrain")
         self.axes[1].set_title("Fog")
@@ -282,105 +280,48 @@ class AdvanceWarsEnv:
             for x in range(min(map_width, self.width)):
                 b = read_bytes_from_memory(addr, 2, ewram, iwram)
                 if b:
-                    # 1st byte
-                    # Bit 0: ???
-                    # Bit 1: ???
-                    # Bit 2: Forest, allied cities, enemies cities, bridge
-                    # Bit 3: River, enemies cities, enemies capital
-                    # Bit 4: River + bridge
-                    # Bit 5: Shadow + mountains ???
-                    # Bit 6: Cities, capitals, turning river, roads and some point i don't know
-                    # Bit 7: Cities, capital, forest and other types of road
-
-                    # 2nd byte
-                    # Bit 0: cities, capital + weird ass road between 3 cities
-                    # Bit 1: Nothing?
-                    # Bit 2: Nothing?
-                    # Bit 3: Fog?
-                    # Bit 4: Nothing?
-                    # Bit 5: Nothing?
-                    # Bit 6: Nothing?
-                    # Bit 7: Nothing?
                     cities = (b[1] >> 0) & 1
-                    bit_0 = (b[0] >> 0) & 1
-                    bit_1 = (b[0] >> 1) & 1
-                    bit_2 = (b[0] >> 2) & 1
-                    bit_3 = (b[0] >> 3) & 1
-                    bit_4 = (b[0] >> 4) & 1
-                    bit_5 = (b[0] >> 5) & 1
-                    bit_6 = (b[0] >> 6) & 1
-                    bit_7 = (b[0] >> 7) & 1
-                    if bit_3 and not bit_2 and  bit_1 and not bit_0 and cities:
-                        tiles[y, x] = 13
-                    elif not bit_3 and bit_2 and not bit_1 and bit_0 and cities:
-                        tiles[y, x] = 12
-                    elif bit_3 and bit_2 and not bit_1 and not bit_0 and cities:
-                        tiles[y, x] = 11
-                    elif not bit_3 and bit_2 and bit_1 and bit_0 and cities:
-                        tiles[y, x] = 10
-                    elif not bit_7 and not bit_6 and not bit_3 and not bit_2 and not bit_1 and bit_0 and not cities:
-                        tiles[y, x] = 4
-                    elif not bit_3 and bit_2 and bit_1 and not bit_0 and cities:
-                        tiles[y, x] = 16
-                    elif not bit_2 and bit_1 and bit_0 and cities:
-                        tiles[y, x] = 17
-                    elif (bit_3 and not bit_2 and bit_1 and bit_0) or (bit_3 and not bit_2 and not bit_1 and bit_0) or (bit_3 and not bit_2 and not bit_1 and not bit_0):
-                        tiles[y, x] = 6
-                    elif bit_7 and bit_6 and not bit_5 and not bit_4 and not bit_3 and not bit_2 and bit_1 and not bit_0 and cities:
-                        tiles[y, x] = 9
-                    elif not bit_4 and not bit_3 and bit_2 and bit_1 and not cities: # Bit 0 doesn't impact forest surely just shadow here
-                        tiles[y, x] = 5
-                    elif not bit_7 and not bit_6 and not bit_4 and not bit_3 and not bit_2 and not bit_0:
-                        tiles[y, x] = 2
-                    elif not bit_4 and not bit_3 and not bit_2 and bit_1 and bit_0:
-                        tiles[y, x] = 4
-                    elif bit_4 and not bit_3 and bit_2 and bit_1 and not bit_0 and not cities:
-                        tiles[y, x] = 4
-                    elif not bit_4 and not bit_3 and not bit_2 and not bit_1 and bit_0 and not cities:
-                        tiles[y, x] = 4
-                    elif not bit_4 and not bit_3 and bit_2 and not bit_1 and not cities:
-                        tiles[y, x] = 4
-                    elif not bit_7 and bit_6 and not bit_5 and not bit_4 and not bit_3 and not bit_2 and not bit_0 and not cities:
-                        tiles[y, x] = 4
-                    elif bit_7 and not bit_6 and not bit_4 and not bit_3 and not cities:
-                        tiles[y, x] = 4
-                    elif not bit_7 and bit_6 and bit_5 and not bit_4 and not bit_3 and not cities:
-                        tiles[y, x] = 4
-                    elif not bit_7 and not bit_6 and not bit_5 and not bit_4 and not bit_3 and not bit_2 and not bit_1 and bit_0 and cities:
-                        tiles[y, x] = 4
-                    elif not bit_7 and not bit_6 and not bit_5 and bit_4 and not bit_3 and bit_2 and not bit_1 and not bit_0:
-                        tiles[y, x] = 4
-                    elif bit_7 and bit_6 and bit_5 and not bit_4 and not bit_3 and not bit_2 and not bit_1 and bit_0:
-                        tiles[y, x] = 3
-                    elif not bit_7 and not bit_6 and bit_5 and not bit_4 and bit_3 and not bit_2 and bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and not bit_6 and bit_5 and not bit_4 and bit_3 and bit_2 and not bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and not bit_5 and not bit_4 and bit_3 and not bit_2 and bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and bit_6 and not bit_5 and not bit_4 and bit_3 and bit_2 and not bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and not bit_6 and not bit_5 and not bit_4 and bit_3 and bit_2 and not bit_1:
-                        tiles[y, x] = 6
-                    elif bit_7 and bit_6 and not bit_5 and not bit_4 and bit_3 and bit_2 and not bit_1 and bit_0:
-                        tiles[y, x] = 6
-                    elif bit_7 and bit_6 and not bit_5 and bit_4 and not bit_3 and bit_2 and bit_1 and bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and not bit_6 and not bit_5 and bit_4 and bit_3 and bit_2 and not bit_1 and bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and not bit_6 and not bit_5 and bit_4 and not bit_3 and not bit_2 and bit_1 and bit_0:
-                        tiles[y, x] = 6
-                    elif bit_7 and bit_6 and not bit_5 and not bit_4 and bit_3 and bit_2 and bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    elif bit_7 and bit_6 and not bit_5 and bit_4 and not bit_3 and not bit_2 and not bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    elif bit_7 and not bit_6 and bit_5 and bit_4 and not bit_3 and not bit_2 and bit_1 and bit_0:
-                        tiles[y, x] = 6
-                    elif not bit_7 and not bit_6 and not bit_5 and bit_4 and not bit_3 and not bit_2 and bit_1 and not bit_0:
-                        tiles[y, x] = 6
-                    else:
-                        tiles[y, x] = (b[0] >> 4) & 0b1111
-                    # tiles[y, x] = not bit_2 and bit_1 and bit_0 and cities
+                    nb = int.from_bytes(b, "little")
+# TERRAIN_COLORS = {
+#     0: (0, 0, 0),           # Empty / default
+#     1: (120, 120, 120),     # Low mountains / dark gray
+#     2: (181, 222, 138),     # Plains / Light green
+#     3: (34, 139, 34),       # Forest / green
+#     4: (30, 144, 255),      # River / Sea - blue
+#     5: (169, 169, 169),     # Road / gray
+#     6: (255, 255, 153),     # Neutral city / light yellow
+#     7: (255, 100, 100),    # Player 1 city / red-orange
+#     8: (100, 100, 255),    # Player 2 city / blue
+#     9: (200, 50, 50),      # Player 1 HQ / dark red
+#     10: (50, 50, 200),      # Player 2 HQ / dark blue
+#     11: (0, 255, 255),      # Alternate neutral city / blue + yellow/green?
+#     12: (255, 0, 255),      # Special / cosmetic / magenta
+#     13: (255, 150, 150),    # P1 factory / light red
+#     14: (150, 150, 255),    # P2 factory / light blue
+#     15: (60, 60, 60),    # Tall mountains / darker gray
+# }
+                    match cities:
+                        case 0:
+                            if nb in [1, 3, 4, 33, 67]:
+                                tiles[y, x] = 2
+                            elif nb in [2, 32]:
+                                tiles[y, x] = 1
+                            elif nb in [8, 9, 10, 11, 12, 13, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50,
+                                        51, 52, 53, 55, 56, 57, 58, 60, 61, 72, 73, 74, 75, 76, 79, 80, 81, 82, 84, 85, 87, 88, 89, 90, 91, 92,
+                                        93, 94, 95, 104, 105, 106, 107, 108, 109, 110, 117, 120, 121, 122, 123, 124, 125, 126, 127, 136, 137,
+                                        138, 139, 143, 146, 147, 152, 153, 154, 155, 156, 157, 158, 159, 168, 169, 170, 171, 175, 176, 178, 179,
+                                        182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 200, 201, 205, 206, 207, 208, 210, 211, 214, 215, 216,
+                                        217, 218, 219, 220, 221, 222, 223, 232, 233, 234, 235, 236, 239, 242, 243, 248, 249, 250, 251, 252, 253]:
+                                tiles[y, x] = 4
+                            elif nb in [34, 35]:
+                                tiles[y, x] = 15
+                            elif nb in [36, 37, 38, 39, 68, 69, 70, 71, 100, 101, 102, 103, 134, 135, 166, 167, 198, 199, 230]:
+                                tiles[y, x] = 3
+                            elif nb in [19, 20, 21, 22, 54, 64, 65, 66, 96, 97, 98, 128, 129, 130, 131, 132, 133, 160, 161, 162, 163, 164, 165,
+                                        192, 193, 194, 195, 196, 197, 224, 225, 226, 227, 228, 229]:
+                                tiles[y, x] = 5
+
+                    
                 addr += 2
 
         return tiles
@@ -474,7 +415,7 @@ class AdvanceWarsEnv:
 
     def encode_map(self, terrain, fog, mov):
         # terrain, fog: numpy arrays (H, W)
-        encoded = (terrain & 0b11111) | ((fog.astype(np.uint8) & 0b1) << 5) | ((mov.astype(np.uint8) & 0b1) << 6)
+        encoded = (terrain & 0b1111) | ((fog.astype(np.uint8) & 0b1) << 4) | ((mov.astype(np.uint8) & 0b1) << 5)
         return encoded.astype(np.uint8)
 
     def render(self):
