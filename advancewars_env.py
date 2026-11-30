@@ -17,23 +17,47 @@ UNIT_P2 = 0x02022990
 MOV_ADDR = 0x02020CA2
 
 TERRAIN_COLORS = {
-    0: (0, 0, 0),           # Empty / default
-    1: (120, 120, 120),     # Low mountains / dark gray
-    2: (181, 222, 138),     # Plains / Light green
-    3: (34, 139, 34),       # Forest / green
-    4: (30, 144, 255),      # River / Sea - blue
-    5: (169, 169, 169),     # Road / gray
-    6: (255, 255, 153),     # Neutral city / light yellow
-    7: (255, 100, 100),    # Player 1 city / red-orange
-    8: (100, 100, 255),    # Player 2 city / blue
-    9: (200, 50, 50),      # Player 1 HQ / dark red
-    10: (50, 50, 200),      # Player 2 HQ / dark blue
-    11: (0, 255, 255),      # Alternate neutral city / blue + yellow/green?
-    12: (255, 0, 255),      # Special / cosmetic / magenta
-    13: (255, 150, 150),    # P1 factory / light red
-    14: (150, 150, 255),    # P2 factory / light blue
-    15: (60, 60, 60),    # Tall mountains / black
+    0: (0, 0, 0),               # Empty / default
+    1: (120, 120, 120),         # Low mountains / dark gray
+    2: (181, 222, 138),         # Plains / Light green
+    3: (34, 139, 34),           # Forest / green
+    4: (30, 144, 255),          # River - Sea / blue
+    5: (169, 169, 169),         # Road / gray
+    6: (80, 80, 80),            # Tall mountains / Pipe / medium gray
+    7: (0, 255, 255),           # Invention / cyan
+    8: (255, 0, 255),           # Reef / magenta
+    9: (200, 50, 50),           # OS HQ / dark red-orange
+    10: (50, 50, 200),          # OS Base / dark blue
+    11: (255, 100, 100),        # OS City / red-orange
+    12: (80, 80, 240),          # OS Airport / darker blue-purple
+    13: (250, 250, 160),        # OS Port / light yellow-green
+    14: (0, 220, 255),          # OS Lab / cyan-blue
+    15: (255, 255, 180),        # Neutral HQ / light yellow-brown
+    16: (190, 50, 50),          # Neutral Base / dark red (darker)
+    17: (220, 120, 120),        # Neutral City / lighter red-orange
+    18: (80, 100, 230),         # Neutral Airport / blue-violet
+    19: (250, 250, 170),        # Neutral Port / pale yellow-green
+    20: (210, 180, 145),        # Neutral Lab / warm beige (adjust)
+    21: (255, 190, 100),        # BM HQ / sandy orange
+    22: (230, 170, 150),        # BM Base / beige-tan
+    23: (210, 160, 135),        # BM City / light brown (adjust)
+    24: (185, 145, 115),        # BM Airport / earthy tone (adjust)
+    25: (170, 125, 95),         # BM Port / dark brown (adjust)
+    26: (200, 220, 185),        # BM Lab / soft green-beige
+    27: (180, 140, 60),         # GE HQ / golden amber
+    28: (155, 120, 50),         # GE Base / copper-gold (adjust)
+    29: (135, 105, 40),         # GE City / bronze (adjust)
+    30: (115, 85, 30),          # GE Airport / dark gold (adjust)
+    31: (95, 65, 20),           # GE Port / rich amber (adjust)
+    32: (190, 220, 155),        # GE Lab / pale green-gold
+    33: (150, 180, 60),         # YC HQ / golden lime
+    34: (125, 155, 50),         # YC Base / copper-lime (adjust)
+    35: (105, 135, 40),         # YC City / bronze-lime (adjust)
+    36: (85, 110, 30),          # YC Airport / dark lime (adjust)
+    37: (70, 95, 25),           # YC Port / deep yellow-green (adjust)
+    38: (210, 200, 165),        # YC Lab / sandy cream (adjust)
 }
+
 
 ARMY_COLORS = {
     0: (255, 0, 0),
@@ -281,25 +305,8 @@ class AdvanceWarsEnv:
                 b = read_bytes_from_memory(addr, 2, ewram, iwram)
                 if b:
                     cities = (b[1] >> 0) & 1
-                    nb = int.from_bytes(b, "little")
-# TERRAIN_COLORS = {
-#     0: (0, 0, 0),           # Empty / default
-#     1: (120, 120, 120),     # Low mountains / dark gray
-#     2: (181, 222, 138),     # Plains / Light green
-#     3: (34, 139, 34),       # Forest / green
-#     4: (30, 144, 255),      # River / Sea - blue
-#     5: (169, 169, 169),     # Road / gray
-#     6: (255, 255, 153),     # Neutral city / light yellow
-#     7: (255, 100, 100),    # Player 1 city / red-orange
-#     8: (100, 100, 255),    # Player 2 city / blue
-#     9: (200, 50, 50),      # Player 1 HQ / dark red
-#     10: (50, 50, 200),      # Player 2 HQ / dark blue
-#     11: (0, 255, 255),      # Alternate neutral city / blue + yellow/green?
-#     12: (255, 0, 255),      # Special / cosmetic / magenta
-#     13: (255, 150, 150),    # P1 factory / light red
-#     14: (150, 150, 255),    # P2 factory / light blue
-#     15: (60, 60, 60),    # Tall mountains / darker gray
-# }
+                    nb = b[0]
+
                     match cities:
                         case 0:
                             if nb in [1, 3, 4, 33, 67]:
@@ -307,23 +314,103 @@ class AdvanceWarsEnv:
                             elif nb in [2, 32]:
                                 tiles[y, x] = 1
                             elif nb in [8, 9, 10, 11, 12, 13, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50,
-                                        51, 52, 53, 55, 56, 57, 58, 60, 61, 72, 73, 74, 75, 76, 79, 80, 81, 82, 84, 85, 87, 88, 89, 90, 91, 92,
+                                        51, 52, 53, 55, 56, 57, 58, 60, 61, 72, 73, 74, 75, 76, 79, 80, 81, 82, 83, 84, 85, 87, 88, 89, 90, 91, 92,
                                         93, 94, 95, 104, 105, 106, 107, 108, 109, 110, 117, 120, 121, 122, 123, 124, 125, 126, 127, 136, 137,
                                         138, 139, 143, 146, 147, 152, 153, 154, 155, 156, 157, 158, 159, 168, 169, 170, 171, 175, 176, 178, 179,
                                         182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 200, 201, 205, 206, 207, 208, 210, 211, 214, 215, 216,
                                         217, 218, 219, 220, 221, 222, 223, 232, 233, 234, 235, 236, 239, 242, 243, 248, 249, 250, 251, 252, 253]:
                                 tiles[y, x] = 4
                             elif nb in [34, 35]:
-                                tiles[y, x] = 15
+                                tiles[y, x] = 6
                             elif nb in [36, 37, 38, 39, 68, 69, 70, 71, 100, 101, 102, 103, 134, 135, 166, 167, 198, 199, 230]:
                                 tiles[y, x] = 3
                             elif nb in [19, 20, 21, 22, 54, 64, 65, 66, 96, 97, 98, 128, 129, 130, 131, 132, 133, 160, 161, 162, 163, 164, 165,
                                         192, 193, 194, 195, 196, 197, 224, 225, 226, 227, 228, 229]:
                                 tiles[y, x] = 5
-
+                        case 1:
+                            if nb in [0, 1, 4, 5, 36, 37, 68, 69, 100, 101, 174]:
+                                tiles[y, x] = 5
+                            elif nb in [2, 3, 32, 33, 64, 65, 66, 67, 96, 97, 98, 99, 165, 167]:
+                                tiles[y, x] = 6
+                            elif nb in [6, 7, 38, 39]:
+                                tiles[y, x] = 3
+                            elif nb in [8, 9, 10, 11, 12, 18, 19, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 56, 57]:
+                                tiles[y, x] = 4
+                            elif nb in [34, 35]:
+                                tiles[y, x] = 1
+                            elif nb in [104]:
+                                tiles[y, x] = 8
+                            elif nb in [128, 129, 130, 131, 132, 133, 135, 138, 141, 144, 160, 171, 175]:
+                                tiles[y, x] = 7
+                            elif nb in [134, 136, 137, 139, 140, 142, 143, 145, 164, 166, 168, 169, 170, 172, 173, 176, 177]:
+                                tiles[y, x] = 2
+                            else:
+                                tmp = 0
+                                match nb:
+                                    case 192:
+                                        tmp = 15
+                                    case 193:
+                                        tmp = 16
+                                    case 194:
+                                        tmp = 17
+                                    case 195:
+                                        tmp = 18
+                                    case 196:
+                                        tmp = 19
+                                    case 197:
+                                        tmp = 9
+                                    case 198:
+                                        tmp = 10
+                                    case 199:
+                                        tmp = 11
+                                    case 200:
+                                        tmp = 12
+                                    case 201:
+                                        tmp = 13
+                                    case 202:
+                                        tmp = 21
+                                    case 203:
+                                        tmp = 22
+                                    case 204:
+                                        tmp = 23
+                                    case 205:
+                                        tmp = 24
+                                    case 206:
+                                        tmp = 25
+                                    case 207:
+                                        tmp = 27
+                                    case 208:
+                                        tmp = 28
+                                    case 209:
+                                        tmp = 29
+                                    case 210:
+                                        tmp = 30
+                                    case 211:
+                                        tmp = 31
+                                    case 212:
+                                        tmp = 33
+                                    case 213:
+                                        tmp = 34
+                                    case 214:
+                                        tmp = 35
+                                    case 215:
+                                        tmp = 36
+                                    case 216:
+                                        tmp = 37
+                                    case 217:
+                                        tmp = 20
+                                    case 218:
+                                        tmp = 14
+                                    case 219:
+                                        tmp = 26
+                                    case 220:
+                                        tmp = 32
+                                    case 221:
+                                        tmp = 38
+                                
+                                tiles[y, x] = tmp
                     
                 addr += 2
-
         return tiles
 
     def update_info(self):
@@ -415,7 +502,7 @@ class AdvanceWarsEnv:
 
     def encode_map(self, terrain, fog, mov):
         # terrain, fog: numpy arrays (H, W)
-        encoded = (terrain & 0b1111) | ((fog.astype(np.uint8) & 0b1) << 4) | ((mov.astype(np.uint8) & 0b1) << 5)
+        encoded = (terrain & 0b111111) | ((fog.astype(np.uint8) & 0b1) << 6) | ((mov.astype(np.uint8) & 0b1) << 7)
         return encoded.astype(np.uint8)
 
     def render(self):
