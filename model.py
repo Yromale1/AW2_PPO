@@ -6,7 +6,7 @@ from torch.distributions import Categorical
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class PolicyNet(torch.nn.Module):
-    def __init__(self, action_dim, embed_dim=32, map_codes=128, units_codes=128, state_features=12):
+    def __init__(self, action_dim, embed_dim=128, map_codes=256, units_codes=256, state_features=12):
         super().__init__()
 
         # Embeddings
@@ -15,11 +15,11 @@ class PolicyNet(torch.nn.Module):
 
         # CNN backbone
         self.conv = nn.Sequential(
-            nn.Conv2d(embed_dim * 2, 96, kernel_size=7, padding=2),
+            nn.Conv2d(embed_dim * 2, 96, kernel_size=3, padding=2),
             nn.BatchNorm2d(96),
             nn.ReLU(),
             
-            nn.Conv2d(96, 192, kernel_size=7, stride=1, padding=1),
+            nn.Conv2d(96, 192, kernel_size=3, stride=1, padding=1),
             nn.BatchNorm2d(192),
             nn.ReLU(),
             
