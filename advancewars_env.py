@@ -632,8 +632,6 @@ class AdvanceWarsEnv:
                 reward -= (diff / 8) * 0.75   # Normalize between -0.75 and 0 
 
         if self.old_units_p2_count:
-            print(self.old_units_p2_count)
-            print(self.units_p2_count)
             for k, v in self.units_p2_count.items():
                 diff = self.old_units_p2_count.get(k, 0) - v
                 reward += (diff / 8) * 0.75  # Normalize between 0 and 0.75 
