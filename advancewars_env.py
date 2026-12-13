@@ -597,7 +597,7 @@ class AdvanceWarsEnv:
 
         cities = self.info.get("cities", 0)
         old_cities = self.old_info.get("cities", 0)
-        reward += (cities - old_cities + 5) / 5 - 0.5
+        reward += (cities - old_cities + 5) / 5 - 1.5
 
         factories = self.info.get("factories", 0)
         old_factories = self.old_info.get("factories", 0)
