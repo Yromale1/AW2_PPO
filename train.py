@@ -34,7 +34,7 @@ Rollout = namedtuple('Rollout', [
 # -----------------------------
 class PPOTrainer:
     def __init__(self, model, env, lr=1e-4, gamma=0.99, lam=0.95, clip_eps=0.2,
-                 epochs=4, minibatch_size=128, value_coef=0.5, entropy_coef=0.01, max_grad_norm=0.5):
+                 epochs=4, minibatch_size=64, value_coef=0.5, entropy_coef=0.01, max_grad_norm=0.5):
         self.model = model.to(device)
         self.env = env
         self.optimizer = optim.Adam(self.model.parameters(), lr=lr, eps=1e-5)
@@ -185,6 +185,8 @@ policy = PolicyNet(action_dim)
 print(policy)
 trainer = PPOTrainer(policy, env)
 
+env.print_params()
+
 with env.socket as s:
     # try:
         s.bind((HOST, PORT))
@@ -203,14 +205,14 @@ with env.socket as s:
         env.conn = conn
 
         if process.poll() is None:
-            for update in range(1000):
+            for update in range(500):
                 rollout = trainer.collect_trajectories(horizon=env.max_step)
                 p_loss, v_loss, e_loss = trainer.update(rollout)
                 print(f"Update {update}: Policy {p_loss:.3f}, Value {v_loss:.3f}, Entropy {e_loss:.3f}")
                 if update % 100 == 0 and update != 0:
-                    if env.max_step < 4096:
+                    if env.max_step < 2048:
                         env.max_step += env.max_step
-                        print(f"Max step upped to f{env.max_step}")
+                        print(f"Max step upped to {env.max_step}")
                     checkpoint = {
                         "model_state_dict": policy.state_dict(),
                         "optimizer_state_dict": trainer.optimizer.state_dict(),
