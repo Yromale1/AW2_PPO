@@ -211,7 +211,11 @@ class AdvanceWarsEnv:
         self.turn_steps = 0.0
         self.point = 0.0
 
-        self.max_step = 128
+        self.linear_slope = 0.10
+        self.exp_threshold = 1024
+        self.max_penalty = 1.0
+
+        self.max_step = 2048
         self.day_state = {}
 
         # -----------------------------
@@ -247,6 +251,13 @@ class AdvanceWarsEnv:
 
         self.fig.canvas.draw_idle()
         plt.pause(0.01)
+
+    def print_params(self):
+        print("-----------------------------")
+        print("Environment Parameters:")
+        for k, v in self.__dict__.items():
+            print(f"{k}: {v}")
+        print("-----------------------------\n")
 
     def reset(self):
         self.send_message(b"", MSG_RESET)
@@ -418,7 +429,6 @@ class AdvanceWarsEnv:
         for k, v in INFO_DICT.items():
             address = v["address"]
             size = v["size"]
-            # print(k, address)
             bytes = read_bytes_from_memory(address, size, self.ewram, self.iwram)
             self.info[k] = int.from_bytes(bytes, byteorder="little") if bytes else 0
 
@@ -437,27 +447,42 @@ class AdvanceWarsEnv:
                     fog_mask[y, x] =  1 if f[0] > 0 else 0
                 fog_addr += 1
                 if self.fog_mask is not None:
-                    self.clear_tiles += fog_mask[y, x] - self.fog_mask[y, x]
+                    diff = int(fog_mask[y, x]) - int(self.fog_mask[y, x])
+                    if diff != 0:
+                        self.clear_tiles += diff
                 
-        
+
+        unit_names = {
+            'Anti-Air': 14,
+            'Rockets': 11,
+            'Md.Tank': 3,
+            'Bazooka': 2,
+            'Infantry': 1,
+            'Artillery': 10,
+            'Mech': 6,
+            'APC': 7,
+            'B-Copter' : 19,
+        }
+
+        inverse_unit_names = {v: k for k, v in unit_names.items()}
 
 
         # -----------------------------
         # Read units for player 1
         # -----------------------------
         units_p1 = []
-        if self.info.get("turn", 0) != 3:
+        if self.info.get("turn", 0) != 2:
             self.old_units_p1 = self.units_p1
             self.old_units_p1_count = self.units_p1_count
-        self.units_p1_count = {k: 0 for k in range(1,20)}  # Regroup units by ID
+        self.units_p1_count = {k: 0 for k, v in unit_names.items()}  # Regroup units by ID
         unit = read_unit_from_info(self.ewram, self.iwram, UNIT_P1)
         unit['ai'] = 0
         index = 0
         flag_mov = False  # Flag used to check if a unit is selected
-        while UNIT_P1 + index * 12 < UNIT_P2:  # 12 -> Size of unit in memory
+        while UNIT_P1 + index * 12 < UNIT_P2:  # 12 bytes -> Size of unit in memory
             if unit["id"] > 0:
                 units_p1.append({**unit})
-                self.units_p1_count[unit["id"]] += 1
+                self.units_p1_count[inverse_unit_names[unit["id"]]] += 1
             if unit["moved"] == 6:
                 flag_mov = True
             index += 1
@@ -479,18 +504,18 @@ class AdvanceWarsEnv:
         # Read units for player 2
         # -----------------------------
         units_p2 = []
-        if self.info.get("turn", 0) != 3:
+        if self.info.get("turn", 0) != 2:
             self.old_units_p2 = self.units_p2
             self.old_units_p2_count = self.units_p2_count
 
-        self.units_p2_count = {k: 0 for k in range(1,20)}  # Regroup units by ID
+        self.units_p2_count = {k: 0 for k, v in unit_names.items()}  # Regroup units by ID
         unit = read_unit_from_info(self.ewram, self.iwram, UNIT_P2)
         unit['ai'] = 1
         index = 0
         while UNIT_P2 + index * 12 < UNIT_P2 + 512:  # 512 -> Total bytes for a player's units
             if unit["id"] > 0:
                 units_p2.append({**unit})
-                self.units_p2_count[unit["id"]] += 1
+                self.units_p2_count[inverse_unit_names[unit["id"]]] += 1
             index += 1
             unit = read_unit_from_info(self.ewram, self.iwram, UNIT_P2 + index * 12)
             unit['ai'] = 1
@@ -567,22 +592,19 @@ class AdvanceWarsEnv:
             grid[u2['y'], u2['x']] = code
         return grid
 
-    def calculatereward(self, linear_slope=0.18, exp_threshold=1024, max_penalty=1.0):
+    def calculatereward(self):
         reward = 0.0
-
-        funds = self.info.get("funds", 0)
-        old_funds = self.old_info.get("funds", 0)
-        reward += np.abs(funds - old_funds) / 10000.0 + 0.0
 
         cities = self.info.get("cities", 0)
         old_cities = self.old_info.get("cities", 0)
-        reward += np.abs(cities - old_cities) + 0.0
+        reward += (cities - old_cities + 5) / 5 - 0.5
 
         factories = self.info.get("factories", 0)
         old_factories = self.old_info.get("factories", 0)
-        reward += np.abs(factories - old_factories) + 0.0
+        reward += (factories - old_factories + 2) / 2 - 0.5  # Normalize between -0.5 and 0.5
 
-        reward += self.clear_tiles * 0.03
+        max_tiles = self.width * self.height
+        reward += ((self.clear_tiles + max_tiles) / (2 * max_tiles)) * 1 - 0.5 # Normalize between -0.5 and 0.5
         self.clear_tiles = 0
 
         day = self.info.get("day", 0)
@@ -593,7 +615,7 @@ class AdvanceWarsEnv:
 
         for i, unit in enumerate(self.units_p1):
             if unit["moved"] == 6:  # Moving
-                reward += 0.01
+                reward += 0.001
             if unit["moved"] == 1 and unit["id"] not in self.day_state[str(day)]:  # Moved
                 if self.old_units_p1:
                     old_unit = self.old_units_p1[i]
@@ -606,27 +628,27 @@ class AdvanceWarsEnv:
 
         if self.old_units_p1_count:
             for k, v in self.units_p1_count.items():
-                reward += (v - self.old_units_p1_count.get(k, 0)) * UNITS_COST[k - 1] / 10000.0
+                diff = self.old_units_p1_count.get(k, 0) - v
+                reward -= (diff / 8) * 0.75   # Normalize between -0.75 and 0 
 
         if self.old_units_p2_count:
+            print(self.old_units_p2_count)
+            print(self.units_p2_count)
             for k, v in self.units_p2_count.items():
-                reward += min(v - self.old_units_p2_count.get(k, 0), 0) * UNITS_COST[k - 1] / 10000.0
+                diff = self.old_units_p2_count.get(k, 0) - v
+                reward += (diff / 8) * 0.75  # Normalize between 0 and 0.75 
 
-        if self.turn_steps < exp_threshold:
-            reward -= (self.turn_steps / exp_threshold) * linear_slope
+        if self.turn_steps <= self.exp_threshold:
+            reward -= (self.turn_steps / self.exp_threshold) * self.linear_slope
         elif self.turn_steps < 4096:
-            reward -= min(linear_slope + (0.6 - linear_slope) * (self.turn_steps - exp_threshold) / (self.max_step - exp_threshold) ** 0.5, max_penalty)
+            reward -= min(self.linear_slope + (self.max_penalty - self.linear_slope) * (self.turn_steps - self.exp_threshold) / (self.max_step - self.exp_threshold) ** 0.5, self.max_penalty)
         else:
-            reward -= max_penalty
+            reward -= self.max_penalty
 
         reward += self.point
         self.point = 0.0
 
         return reward
-
-    def check_win(self):
-        if len(self.units_p1) == 0:
-            return False
 
     def adjust_action(self, action):
         res = torch.zeros(10, dtype=torch.float32)
@@ -677,7 +699,6 @@ class AdvanceWarsEnv:
 
     def step(self, action=None):
         """Step forward in the game using a given action or random action."""
-        start = time.time()
         done = False
         if action is None:
             action = torch.zeros(10, dtype=torch.float32)
@@ -723,11 +744,6 @@ class AdvanceWarsEnv:
         reward = self.calculatereward()
 
         self.reward_history.append(reward)
-
-        frame_duration = 1.0 / 25.0
-        elapsed = time.time() - start
-        if elapsed < frame_duration:
-            time.sleep(frame_duration - elapsed)
 
         return obs, reward, done, self.info
     
@@ -808,19 +824,20 @@ def recv_exact(sock, size):
 
 if __name__ == "__main__":
     env = AdvanceWarsEnv()
+    env.print_params()
 
-    with env.socket as s:
-        try:
-            s.bind((HOST, PORT))
-            s.listen(1)
-            print(f"Listening on {HOST}:{PORT}...")
-            conn, addr = s.accept()
-            print(f"Connected by {addr}")
+    # with env.socket as s:
+    #     try:
+    #         s.bind((HOST, PORT))
+    #         s.listen(1)
+    #         print(f"Listening on {HOST}:{PORT}...")
+    #         conn, addr = s.accept()
+    #         print(f"Connected by {addr}")
 
-            with conn:
-                env.conn = conn
-                while env:
-                    env.step()
-            env.close()
-        except KeyboardInterrupt:
-            s.close()
+    #         with conn:
+    #             env.conn = conn
+    #             while env:
+    #                 env.step()
+    #         env.close()
+    #     except KeyboardInterrupt:
+    #         s.close()
