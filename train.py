@@ -188,7 +188,7 @@ trainer = PPOTrainer(policy, env)
 env.print_params()
 
 with env.socket as s:
-    # try:
+    try:
         s.bind((HOST, PORT))
         s.listen(1)
         print(f"Listening on {HOST}:{PORT}...")
@@ -223,12 +223,11 @@ with env.socket as s:
         else:
             env.close()
 
-    # except KeyboardInterrupt:
-    #     process.terminate()
-    #     env.close()
-    # except Exception:
-    #     process.terminate()
-    #     env.close()
+    except KeyboardInterrupt:
+        process.terminate()
+        env.close()
+    except Exception as e:
+        print(f"Error:\n{e}")
+        process.terminate()
+        env.close()
 
-    # except:
-    #     pass
